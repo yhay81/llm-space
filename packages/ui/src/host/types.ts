@@ -161,9 +161,11 @@ export interface HostActions {
   openLink(url: string): void;
   /**
    * Open the host's Share surface for a thread. `path` targets a specific
-   * thread; omitting it shares the active thread. No-op on web (presentational).
+   * thread; omitting it shares the active thread. `options.runtimeId` names
+   * the runtime that owns the thread (the host's default when omitted). No-op
+   * on web (presentational).
    */
-  shareThread(path?: string): void;
+  shareThread(path?: string, options?: RuntimeScopedHostOptions): void;
   /** Request opening the variables dialog (handled within the playground). */
   openVariables(variableName?: string): void;
   /** Register the variables-dialog opener; returns a disposer. No-op on web. */

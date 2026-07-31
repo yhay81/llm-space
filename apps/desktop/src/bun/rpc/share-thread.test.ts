@@ -1,8 +1,16 @@
 import { describe, expect, test } from "bun:test";
 
-import type { ModelProviderGroup, Thread } from "@llm-space/core";
+import type {
+  ModelConfig,
+  ModelProviderGroup,
+  Thread,
+} from "@llm-space/core";
 
-import { buildSharedThread } from "./share-thread";
+import {
+  buildSharedThread,
+  buildSharedThreadFromRuntime,
+  type ShareSourceRuntime,
+} from "./share-thread";
 
 function _model(
   provider: string,
@@ -61,5 +69,62 @@ describe("buildSharedThread", () => {
       model: { provider: "missing", id: "legacy-model" },
     };
     expect(buildSharedThread(thread, [], null)).toEqual(thread);
+  });
+});
+
+/** A fake runtime serving one thread at `path` with its own model metadata. */
+function _runtime(
+  path: string,
+  thread: Thread,
+  providers: ModelProviderGroup[],
+  defaultModel: ModelConfig | null
+): ShareSourceRuntime {
+  return {
+    fsRead: (requested) =>
+      requested === path
+        ? Promise.resolve(thread)
+        : Promise.reject(new Error(`Thread not found: ${requested}`)),
+    availableModels: () => Promise.resolve(providers),
+    getDefaultModel: () => Promise.resolve(defaultModel),
+  };
+}
+
+describe("buildSharedThreadFromRuntime", () => {
+  const PATH = "shared/thread.json";
+  const localRuntime = _runtime(PATH, { title: "Local" }, PROVIDERS, {
+    provider: "provider",
+    id: "default-model",
+  });
+  const remoteProviders = [
+    {
+      id: "remote-provider",
+      name: "Remote Provider",
+      models: [_model("remote-provider", "remote-model", "Remote Model")],
+    },
+  ] satisfies ModelProviderGroup[];
+  const remoteRuntime = _runtime(PATH, { title: "Remote" }, remoteProviders, {
+    provider: "remote-provider",
+    id: "remote-model",
+  });
+
+  test("publishes only the selected runtime's thread and model metadata", async () => {
+    // Local and remote hold different threads and models at the same path;
+    // sharing the remote one must not leak any local data.
+    const shared = await buildSharedThreadFromRuntime(remoteRuntime, PATH);
+    expect(shared).toEqual({
+      title: "Remote",
+      model: { provider: "remote-provider", id: "remote-model" },
+      modelName: "Remote Model",
+    });
+    const local = await buildSharedThreadFromRuntime(localRuntime, PATH);
+    expect(local.title).toBe("Local");
+    expect(local.model).toEqual({ provider: "provider", id: "default-model" });
+  });
+
+  test("rejects for a path missing on the selected runtime instead of falling back", async () => {
+    const remoteOnly = _runtime(PATH, { title: "Remote" }, [], null);
+    await expect(
+      buildSharedThreadFromRuntime(remoteOnly, "other/thread.json")
+    ).rejects.toThrow("Thread not found: other/thread.json");
   });
 });

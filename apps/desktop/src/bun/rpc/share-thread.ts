@@ -5,6 +5,33 @@ import type {
 } from "@llm-space/core";
 import { resolveModelConfig } from "@llm-space/core/thread";
 
+import type { RuntimeClient } from "../runtime";
+
+/** The slice of a {@link RuntimeClient} that sharing reads from. */
+export type ShareSourceRuntime = Pick<
+  RuntimeClient,
+  "fsRead" | "availableModels" | "getDefaultModel"
+>;
+
+/**
+ * Read the thread at `path` plus the model metadata that resolves its display
+ * model from one runtime and build the shared copy. Everything comes from that
+ * single runtime, so a remote share never mixes in same-named local data; a
+ * failed read rejects instead of falling back.
+ */
+export async function buildSharedThreadFromRuntime(
+  runtime: ShareSourceRuntime,
+  path: string,
+  title?: string
+): Promise<Thread> {
+  return buildSharedThread(
+    await runtime.fsRead(path),
+    await runtime.availableModels(),
+    await runtime.getDefaultModel(),
+    title
+  );
+}
+
 /**
  * Build the copy published by sharing without mutating the local thread.
  *

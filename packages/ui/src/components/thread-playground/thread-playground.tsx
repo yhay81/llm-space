@@ -185,6 +185,7 @@ const RUN_HISTORY_PANEL_SIZE = "16rem";
 function ThreadPlaygroundContent({
   className,
   path,
+  runtimeId,
   title: titleFromProps,
   headerDetails,
   headerActions,
@@ -334,7 +335,7 @@ function ThreadPlaygroundContent({
                   size="icon-lg"
                   aria-label="Share thread"
                   disabled={status === "running"}
-                  onClick={() => actions.shareThread(path)}
+                  onClick={() => actions.shareThread(path, { runtimeId })}
                 >
                   <Share2Icon className="size-4" />
                 </Button>

@@ -3,7 +3,6 @@ import {
   userDirectoryExists,
   userTextFileExists,
 } from "@llm-space/core/server";
-import type { LocalFileSystem } from "@llm-space/core/server";
 import {
   GIST_CONNECTOR_ID,
   type GistThreadWriter,
@@ -35,7 +34,7 @@ import type { UpdaterService } from "../updates";
 
 import { ensureRootDir } from "./ensure-root-dir";
 import { fsReveal } from "./fs-reveal";
-import { buildSharedThread } from "./share-thread";
+import { buildSharedThreadFromRuntime } from "./share-thread";
 
 /**
  * The stream handler references its RPC instance inside the initializer, so an
@@ -56,7 +55,6 @@ export interface MainWindowRPCDependencies {
   /** Publishes a thread as a secret gist for the `shareThread` request. */
   gistWriter: GistThreadWriter;
   homePath: string;
-  localFs: LocalFileSystem;
   runtimeRouter: RuntimeRouter;
   remoteServerManager: RemoteServerManager;
   skillsManager: SkillsManager;
@@ -73,7 +71,6 @@ export function createMainWindowRPC({
   getMainWindow,
   gistWriter,
   homePath,
-  localFs,
   runtimeRouter,
   remoteServerManager,
   skillsManager,
@@ -206,18 +203,18 @@ export function createMainWindowRPC({
           return null;
         },
         // Publish a thread as a secret gist and return its web viewer link.
+        // The thread content, available models, and default model are all read
+        // from the one resolved runtime, so a remote share never falls back to
+        // a same-named local path; a missing runtime rejects explicitly.
         // `title`/`description` override the shared copy's display metadata
-        // without touching the local thread file. The writer throws when signed
+        // without touching the thread file. The writer throws when signed
         // out or on a gist API failure; the error propagates to the renderer,
         // which maps it to friendly copy. Each call creates a fresh gist (no id
         // reuse), so a re-share yields a new link.
-        shareThread: async ({ path, title, description }) => {
-          const thread = await localFs.read(path);
-          const localRuntime = getRuntime("local");
-          const shared = buildSharedThread(
-            thread,
-            await localRuntime.availableModels(),
-            await localRuntime.getDefaultModel(),
+        shareThread: async ({ runtimeId, path, title, description }) => {
+          const shared = await buildSharedThreadFromRuntime(
+            getRuntime(runtimeId),
+            path,
             title
           );
           const locator = await gistWriter.write(shared, undefined, {

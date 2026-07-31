@@ -248,13 +248,20 @@ export interface DesktopRPCType {
         response: null;
       };
       // Publish a workspace thread as a shareable link: read the thread from
-      // disk, create a secret GitHub Gist (requires GitHub sign-in), and return
-      // the web viewer URL + gist id. `title`/`description` override the shared
-      // copy's display metadata (the gist description drives the viewer's
-      // description). Throws when signed out or the gist API fails; the renderer
-      // maps the error to friendly copy.
+      // the resolved runtime, create a secret GitHub Gist (requires GitHub
+      // sign-in), and return the web viewer URL + gist id. The thread content,
+      // available models, and default model all come from that one runtime —
+      // never from a same-named local path. `title`/`description` override the
+      // shared copy's display metadata (the gist description drives the
+      // viewer's description). Throws when the runtime is missing, when signed
+      // out, or when the gist API fails; the renderer maps the error to
+      // friendly copy.
       shareThread: {
-        params: { path: string; title?: string; description?: string };
+        params: RuntimeScopedParams & {
+          path: string;
+          title?: string;
+          description?: string;
+        };
         response: { shareUrl: string; gistId: string };
       };
       // Open an absolute directory itself, or reveal an absolute file selected

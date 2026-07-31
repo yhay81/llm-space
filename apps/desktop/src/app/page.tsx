@@ -363,8 +363,12 @@ function PageWorkspace({
   const [onboardOpen, setOnboardOpen] = useState(false);
   const [examplesOpen, setExamplesOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
-  // The thread path being shared (a specific file, or the resolved active tab).
-  const shareTargetRef = useRef("");
+  // The thread being shared (a specific file, or the resolved active tab) and
+  // the runtime that owns it — the dialog reads and publishes through it.
+  const shareTargetRef = useRef<{ path: string; runtimeId: RuntimeId }>({
+    path: "",
+    runtimeId: "local",
+  });
   const [sidebarMode, setSidebarMode] = useState<"files" | "traces">("files");
   // Which folder a chosen example's thread is created into (default: root).
   const examplesParentRef = useRef("");
@@ -514,19 +518,24 @@ function PageWorkspace({
       setExamplesOpen(true);
     },
     // Share a specific thread, or the active thread when no path is given (the
-    // header button / native menu / palette). Thread tab ids are
-    // `thread:{runtimeId}:{path}`.
+    // header button / native menu / palette). The owning runtime travels with
+    // the target: an explicit path uses the command's runtimeId (defaulting to
+    // the workspace runtime), the active tab shares from its own runtime.
     shareThread: ({ path, runtimeId }) => {
-      const targetRuntimeId = runtimeId ?? workspaceRuntimeId;
-      if (targetRuntimeId !== workspaceRuntimeId) return;
+      if (path) {
+        shareTargetRef.current = {
+          path,
+          runtimeId: runtimeId ?? workspaceRuntimeId,
+        };
+        setShareOpen(true);
+        return;
+      }
       const activeTab = visibleTabs.find((tab) => tab.id === visibleActiveId);
-      const target =
-        path ??
-        (activeTab?.type === "thread" && activeTab.runtimeId === targetRuntimeId
-          ? activeTab.path
-          : undefined);
-      if (!target) return;
-      shareTargetRef.current = target;
+      if (activeTab?.type !== "thread") return;
+      shareTargetRef.current = {
+        path: activeTab.path,
+        runtimeId: activeTab.runtimeId,
+      };
       setShareOpen(true);
     },
     importFiles: ({ parent = "", files, runtimeId }) => {
@@ -817,7 +826,8 @@ function PageWorkspace({
       <LazyMount open={shareOpen}>
         <ShareThreadDialog
           open={shareOpen}
-          path={shareTargetRef.current}
+          path={shareTargetRef.current.path}
+          runtimeId={shareTargetRef.current.runtimeId}
           onOpenChange={setShareOpen}
         />
       </LazyMount>

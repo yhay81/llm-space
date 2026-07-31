@@ -30,11 +30,12 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 
 
-import { localFs } from "@/client/local-file-system";
+import { createFileSystemClient } from "@/client/local-file-system";
 import { shareThread } from "@/client/share";
 import { useCommands } from "@/commands";
 import { useGithubAuth } from "@/components/github-auth-provider";
 import { GitHubIcon } from "@/components/github-icon";
+import type { RuntimeId } from "@/shared/runtime";
 
 type ShareStatus = "idle" | "awaitingAuth" | "generating" | "success" | "error";
 
@@ -42,18 +43,23 @@ type ShareStatus = "idle" | "awaitingAuth" | "generating" | "success" | "error";
 const GIST_CONNECTOR = "gist";
 
 /**
- * The Share thread dialog. Publishes the thread at `path` as a secret GitHub
- * Gist and hands back a browser link. Signing in is folded into the flow: if the
- * user isn't authenticated, "Generate link" first drives the Device Flow (whose
- * own dialog stacks on top) and resumes automatically once they're signed in.
+ * The Share thread dialog. Publishes the thread at `path` on `runtimeId` as a
+ * secret GitHub Gist and hands back a browser link. The title prefill and the
+ * published content both come from that one runtime — a remote thread never
+ * falls back to a same-named local file. Signing in is folded into the flow: if
+ * the user isn't authenticated, "Generate link" first drives the Device Flow
+ * (whose own dialog stacks on top) and resumes automatically once they're
+ * signed in.
  */
 export function ShareThreadDialog({
   open,
   path,
+  runtimeId,
   onOpenChange,
 }: {
   open: boolean;
   path: string;
+  runtimeId: RuntimeId;
   onOpenChange: (open: boolean) => void;
 }) {
   const { state: authState, signIn } = useGithubAuth();
@@ -77,8 +83,9 @@ export function ShareThreadDialog({
   // real Device-Flow cancel: only a signedOut *after* "signingIn" is a cancel.
   const sawSigningInRef = useRef(false);
 
-  // Reset every time the dialog (re)opens, and prefill the title from the thread
-  // on disk so the shared copy is nicely named without extra typing.
+  // Reset every time the dialog (re)opens, and prefill the title from the
+  // thread on the sharing runtime so the shared copy is nicely named without
+  // extra typing.
   useEffect(() => {
     if (!open) return;
     cancelledRef.current = false;
@@ -91,7 +98,7 @@ export function ShareThreadDialog({
     setDescription("");
     setTitle(threadTitleFromPath(path));
     let stale = false;
-    void localFs
+    void createFileSystemClient(runtimeId)
       .read(path)
       .then((thread) => {
         if (!stale && thread.title) setTitle(thread.title);
@@ -102,7 +109,7 @@ export function ShareThreadDialog({
     return () => {
       stale = true;
     };
-  }, [open, path]);
+  }, [open, path, runtimeId]);
 
   const generate = useCallback(async () => {
     cancelledRef.current = false;
@@ -110,10 +117,14 @@ export function ShareThreadDialog({
     setErrorMessage("");
     try {
       const trimmedTitle = title.trim();
-      const result = await shareThread(path, {
-        title: trimmedTitle || undefined,
-        description: description.trim(),
-      });
+      const result = await shareThread(
+        path,
+        {
+          title: trimmedTitle || undefined,
+          description: description.trim(),
+        },
+        runtimeId
+      );
       if (cancelledRef.current) return;
       setShareUrl(result.shareUrl);
       setStatus("success");
@@ -122,7 +133,7 @@ export function ShareThreadDialog({
       setErrorMessage(_friendlyError(error));
       setStatus("error");
     }
-  }, [path, title, description]);
+  }, [path, runtimeId, title, description]);
 
   const handleGenerate = useCallback(() => {
     if (authState.status === "signedIn") {
